@@ -58,7 +58,7 @@ find "$STAGING_DIR/input/staging" -maxdepth 1 -type f \( -name '*.gpg' -o -name 
 
 # Téléchargement SFTP
 cd "$STAGING_DIR"
-run_with_retry uv run python scripts/fetch_latest_sftp_inputs.py
+run_with_retry uv run -m pipeline.utils.input_files --profile Staging --clean
 
 # Déchiffrage
 decrypt_files() {

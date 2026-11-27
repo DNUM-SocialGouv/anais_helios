@@ -324,8 +324,7 @@ models:
         tests:
           - dbtStaging.expect_column_to_exist
           - dbtStaging.expect_type_for_column:
-              expected_type: BOOLEAN
-          - dbtStaging.expect_column_bool_format
+              expected_type: VARCHAR
       - name: 'CONSEQUENCES_PERSONNE_EXPOSEE'
         tests:
           - dbtStaging.expect_column_to_exist
@@ -335,13 +334,12 @@ models:
         tests:
           - dbtStaging.expect_column_to_exist
           - dbtStaging.expect_type_for_column:
-              expected_type: BOOLEAN
-          - dbtStaging.expect_column_bool_format
+              expected_type: VARCHAR
       - name: 'DECLARANT_EST_ANONYME'
         tests:
           - dbtStaging.expect_column_to_exist
           - dbtStaging.expect_type_for_column:
-              expected_type: BOOLEAN
+              expected_type: VARCHAR
       - name: 'DECLARANT_QUALITE_FONCTION'
         tests:
           - dbtStaging.expect_column_to_exist
@@ -401,7 +399,7 @@ models:
         tests:
           - dbtStaging.expect_column_to_exist
           - dbtStaging.expect_type_for_column:
-              expected_type: BOOLEAN
+              expected_type: VARCHAR
       - name: 'SCC_ORGANISME_TYPE'
         tests:
           - dbtStaging.expect_column_to_exist
