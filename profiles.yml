@@ -16,7 +16,7 @@ Staging:
       path: ../anais_staging/data/staging/duckdb_database.duckdb  # Relative path to staging project
       schema: main
 
-# DNUM - Layer CertDC (dépend de la base de Staging)
+# DNUM - Layer CertDC
 CertDC:
   target: local
   outputs:
@@ -33,7 +33,7 @@ CertDC:
       path: data/certdc/duckdb_database.duckdb
       schema: main
   
-# DNUM - Layer InspectionControle Personnes Agées (dépend de la base de Staging)
+# DNUM - Layer InspectionControle Personnes Agées
 InspectionControlePA:
   target: local
   outputs:
@@ -50,7 +50,7 @@ InspectionControlePA:
       path: data/inspection_controle_pa/duckdb_database.duckdb
       schema: main
 
-# DNUM - Layer InspectionControle Personnes Handicapées (dépend de la base de Staging)
+# DNUM - Layer InspectionControle Personnes Handicapées
 InspectionControlePH:
   target: local
   outputs:
@@ -67,7 +67,7 @@ InspectionControlePH:
       path: data/inspection_controle_ph/duckdb_database.duckdb
       schema: main
 
-# DNUM - Layer Helios (dépend de la base de Staging)
+# DNUM - Layer Helios
 Helios:
   target: local
   outputs:
@@ -84,7 +84,7 @@ Helios:
       path: data/helios/duckdb_database.duckdb
       schema: main
 
-# DNUM - Layer Matrice Personnes Agées (dépend de la base de Staging)
+# DNUM - Layer Matrice Personnes Agées
 Matrice_PA:
   target: local
   outputs:
@@ -101,7 +101,7 @@ Matrice_PA:
       path: data/matrice_pa/duckdb_database.duckdb
       schema: main
   
-# DNUM - Layer Matrice Personnes Handicapées (dépend de la base de Staging)
+# DNUM - Layer Matrice Personnes Handicapées
 Matrice_PH:
   target: local
   outputs:

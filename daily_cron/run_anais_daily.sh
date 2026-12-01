@@ -1,9 +1,24 @@
-
 #!/bin/bash
+# Pipeline ANAIS quotidienne (cron) :
+#   1. Staging : nettoyage du répertoire d'input, téléchargement SFTP et déchiffrement GPG
+#      ('files_to_download' du metadata.yml de Staging)
+#   2. Staging : exécution de la pipeline locale (DuckDB + dbt)
+#   3. Helios  : exécution de la pipeline locale, indépendante de Staging (téléchargement de
+#      ses propres inputs SFTP, déchiffrement, DuckDB + dbt) + dépôt des exports sur le SFTP
+# Chaque étape est relancée jusqu'à 3 fois en cas d'échec.
 
 set -Eeuo pipefail
-
 trap 'echo "ERROR at line $LINENO - command: $BASH_COMMAND"' ERR
+
+export HOME="${ANAIS_HOME:-/home/thoude}"
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+
+STAGING_DIR="${STAGING_DIR:-$HOME/anais_staging}"
+HELIOS_DIR="${HELIOS_DIR:-$HOME/anais_helios}"
+LOG_DIR="${LOG_DIR:-$HOME/logs/anais}"
+
+mkdir -p "$LOG_DIR"
+exec >> "$LOG_DIR/anais_daily_cron.log" 2>&1
 
 run_with_retry() {
   local max_attempts=3
@@ -21,89 +36,46 @@ run_with_retry() {
   done
 }
 
-LOG_DIR="$HOME/logs/anais"
-mkdir -p "$LOG_DIR"
-
-LOG_FILE="$LOG_DIR/anais_$(date +%Y%m%d).log"
-
-exec >> "$LOG_FILE" 2>&1
-
-export HOME="/home/thoude"
-export PATH="/home/thoude/.local/bin:/usr/local/bin:/usr/bin:/bin"
-
-STAGING_DIR="$HOME/anais_staging"
-HELIOS_DIR="$HOME/anais_helios"
-
-mkdir -p "$LOG_DIR"
-
-exec >> "$LOG_DIR/anais_daily_cron.log" 2>&1
+# Charge le .env d'un projet (SFTP_*, GPG_PASSPHRASE_*, mots de passe des bases)
+load_env() {
+  local env_file="$1/.env"
+  if [ ! -f "$env_file" ]; then
+    echo "Fichier .env introuvable : $env_file"
+    return 1
+  fi
+  set -a
+  # shellcheck source=/dev/null
+  source "$env_file"
+  set +a
+}
 
 echo "============================================================"
 echo "$(date '+%Y-%m-%d %H:%M:%S') START anais daily pipeline"
 echo "============================================================"
 
-# Charge le profil si necessaire pour uv / variables d'environnement
+# Charge le profil si nécessaire pour uv / variables d'environnement
 if [ -f "$HOME/.profile" ]; then
   . "$HOME/.profile"
 fi
 
-# Charge le .env
-set -a
-source "$STAGING_DIR/.env"
-set +a
+# Etapes Staging (sous-shell : les variables du .env Staging ne sont pas transmises à Helios)
+(
+  load_env "$STAGING_DIR"
+  cd "$STAGING_DIR"
 
-# Nettoyage du dossier input
-mkdir -p "$STAGING_DIR/input/staging"
-find "$STAGING_DIR/input/staging" -maxdepth 1 -type f \( -name '*.gpg' -o -name '*.csv' \) -delete
+  # Etape 1 : nettoyage + téléchargement SFTP + déchiffrement GPG des inputs Staging
+  run_with_retry uv run -m pipeline.utils.input_files --profile Staging --clean
 
-# Téléchargement SFTP
-cd "$STAGING_DIR"
-run_with_retry uv run -m pipeline.utils.input_files --profile Staging --clean
+  # Etape 2 : exécution de Staging
+  run_with_retry uv run -m pipeline.run_local_with_sftp --env local --profile Staging
+)
 
-# Déchiffrage
-decrypt_files() {
-	find "$STAGING_DIR/input/staging" -maxdepth 1 -type f -name '*.gpg' -print0 | while IFS= read -r -d '' file; do
-  		output_file="${file%.gpg}"
-  		lower_file="$(basename "$file" | tr '[:upper:]' '[:lower:]')"
-
-  	echo "$(date '+%F %T') decrypt: $file -> $output_file"
-
-  	if [[ "$lower_file" == *siicea* ]]; then
-    		gpg --batch --yes --pinentry-mode loopback \
-        	--passphrase "$GPG_PASSPHRASE_SIICEA" \
-        	--output "$output_file" \
-        	--decrypt "$file"
-  	elif [[ "$lower_file" == *sivss* ]]; then
-    	gpg --batch --yes --pinentry-mode loopback \
-        --passphrase "$GPG_PASSPHRASE_SIVSS" \
-        --output "$output_file" \
-        --decrypt "$file"
-  	else
-    		echo "$(date '+%F %T') skip decrypt: unknown key for $file"
-    		returnt 1
-  	fi
-	done
-}
-
-run_with_retry decrypt_files
-
-# Etape 3 : execution de Staging
-cd "$STAGING_DIR"
-run_with_retry uv run run_local_with_sftp.py --env local --profile Staging
-
-# Etape 4 : copie de la base staging vers Helios
-mkdir -p "$HELIOS_DIR/data/staging"
-cp -f "$STAGING_DIR/data/staging/duckdb_database.duckdb" \
-      "$HELIOS_DIR/data/staging/duckdb_database.duckdb"
-
-# Etape 5 : execution de Helios + redepot SFTP
-cd "$HELIOS_DIR"
-export PATH="$HOME/.local/bin:$PATH"
-run_with_retry uv run run_local_with_sftp.py --env local --profile Helios --use-sftp
-
-# if [ $? -ne 0 ]; then
-#   echo " Pipeline failed" | mail -s "ANALYSE PIPELINE FAILED" mail@mail.com
-# fi
+# Etape 3 : exécution de Helios (téléchargement de ses propres inputs SFTP) + dépôt SFTP
+(
+  load_env "$HELIOS_DIR"
+  cd "$HELIOS_DIR"
+  run_with_retry uv run -m pipeline.run_local_with_sftp --env local --profile Helios --use-sftp
+)
 
 echo "============================================================"
 echo "$(date '+%Y-%m-%d %H:%M:%S') END anais pipeline SUCCESS"

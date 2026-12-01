@@ -1,5 +1,5 @@
 [project]
-name = "anais_cert_elec_dc"
+name = "anais_helios"
 version = "0.1.0"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
@@ -16,6 +16,3 @@ dev = [
 [tool.ruff.lint]
 select = ["I"]
 ignore = ["BLE001"]
-
-[tool.hatch.build.targets.wheel]
-packages = ["pipeline"]

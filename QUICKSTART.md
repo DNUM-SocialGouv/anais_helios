@@ -282,13 +282,6 @@ Helios:
   local_directory_output: "output/helios/"
   remote_directory_output: "/SCN_BDD/HELIOS/output/"
 
-  # Tables copied from Staging
-  table_to_copy:
-    staging__sa_sivss: sa_sivss
-    staging__sa_sirec: sa_sirec
-    staging__sa_siicea_decisions: sa_siicea_decisions
-    staging__sa_siicea_missions_real: sa_siicea_missions_real
-
   # Views to export/upload (base names, dates are added dynamically)
   files_to_upload:
     helios__missions: siicea      # Output: siicea_YYYYMMDD.csv

@@ -156,17 +156,12 @@ Avec :
 Section inutilisée en local.
 
 
-#### Section *table_to_copy*, *input_to_download* et *files_to_upload*
+#### Section *input_to_download* et *files_to_upload*
 
-La section `table_to_copy` indique les tables de staging à copier dans la base du projet.
 La section `input_to_download` indique les tables à envoyer en csv dans le remote_directory_input. Nécessaire pour la recette.
 La section `files_to_upload` indique les vues à envoyer en csv dans le remote_directory_output.
 
 ```yaml
-  table_to_copy:
-    <Nom_de_la_vue_sql>: <nom_de_la_table>
-    ...
-    <Nom_de_la_vue_sql>: <nom_de_la_table>
   input_to_download:
     <Nom_de_la_vue_sql>: <radical_du_fichier_csv_exporté>
     ...
