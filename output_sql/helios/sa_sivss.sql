@@ -36,5 +36,6 @@ CREATE TABLE IF NOT EXISTS sa_sivss (
     etat VARCHAR,
     support_signalement VARCHAR,
     date_cloture VARCHAR,
-    motif_cloture VARCHAR
+    motif_cloture VARCHAR,
+    conclusion_enquete VARCHAR
 )

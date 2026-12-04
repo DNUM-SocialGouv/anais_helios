@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS sa_siicea_missions_real (
     caractere_juridique VARCHAR,
     type_de_cible VARCHAR,
     finess_geographique TEXT,
+    hebergement_de_l_etablissement VARCHAR,
     nom_agent_1 VARCHAR,
     prenom_agent_1 VARCHAR,
     role_mission_agent_1 VARCHAR,

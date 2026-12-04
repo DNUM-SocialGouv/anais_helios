@@ -20,3 +20,5 @@ poetry.lock
 !/logs/.gitkeep
 !/output/.gitkeep
 !/output_sql/.gitkeep
+siicea-exports-helios-private-key.asc
+sivss-exports-helios-private-key.asc
