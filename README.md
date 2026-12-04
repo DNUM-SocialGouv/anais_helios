@@ -301,46 +301,39 @@ uv run -m pipeline.utils.dbt_tools --env "local" --profile "Helios"
 
 ### 3.3 Exécution automatique via cron (VM Linux)
 
-En production la pipeline complète est exécutée automatiquement via un cron.  
+En production, la pipeline Helios est exécutée automatiquement via un cron, avec le script [daily_cron/run_anais_daily.sh](daily_cron/run_anais_daily.sh). Elle est **indépendante de Staging** : aucun projet `anais_staging` n'est nécessaire.
 
-Pour lancer le script : 
-```bash
-~/bin/run_anais_daily.sh
-```
+Le script :
 
-Ce script orchestre toute la pipeline :
+1. vide le répertoire d'input (`input/helios/`), télécharge depuis le SFTP la dernière version des fichiers `files_to_download` (profil `Helios` de `metadata.yml`) et déchiffre les `.gpg` ;
+2. charge les csv dans la base DuckDB du projet, lance `dbt run` et `dbt test`, exporte les vues `files_to_upload` en csv dans `output/helios/` et les dépose sur le SFTP.
 
-1. nettoyage des fichiers temporaires  
-2. téléchargement des fichiers depuis le SFTP  
-3. déchiffrement des fichiers .gpg  
-4. exécution de la pipeline Staging  
-5. exécution de la pipeline Helios  
-6. génération des fichiers CSV  
-7. dépôt sur le SFTP  
+Chaque étape est relancée jusqu'à 3 fois en cas d'échec. Les logs sont écrits dans `~/logs/anais/anais_helios_daily_cron.log`, et un verrou empêche deux exécutions simultanées.
 
-#### Pré-requis : 
+#### Pré-requis
 
-Avant mise en place du cron :  
+- `uv`, `gpg` et `flock` installés et accessibles par l'utilisateur du cron ;
+- le fichier `.env` renseigné à la racine du projet (voir `.env.example`) ;
+- les clés privées GPG SIICEA et SIVSS importées dans le trousseau de l'utilisateur du cron (`gpg --import <cle>.asc`, vérifiable avec `gpg --list-secret-keys`).
 
-1. Placer run_anais_daily.sh et le dossier "scripts" à la racine du dossier où sont présents les dossiers anais_helios et anais_staging   
-2. Rendre le script exécutable de la manière suivante :  
-```bash
-chmod +x ~/bin/run_anais_daily.sh
-```
-
-Éditer la crontab :  
-```bash
-crontab -e
-```
-
-Exemple (exécution tous les jours à 06h00) :  
-```bash
-chmod +x ~/bin/run_anais_daily.sh
-```
-0 6 * * * /home/user/bin/run_anais_daily.sh >> /home/user/logs/run_anais_daily.log 2>&1
+Variables surchargeables : `ANAIS_HOME` (par défaut `/home/thoude`), `HELIOS_DIR` (par défaut `$HOME/anais_helios`), `LOG_DIR`, `MAX_ATTEMPTS`, `RETRY_DELAY` (secondes), `DRY_RUN_UPLOAD=1` (simule le dépôt SFTP).
 
 #### Mise en place du cron
 
+```bash
+chmod +x ~/anais_helios/daily_cron/run_anais_daily.sh
+
+# Test manuel, sans dépôt réel sur le SFTP
+DRY_RUN_UPLOAD=1 ~/anais_helios/daily_cron/run_anais_daily.sh
+tail -n 100 ~/logs/anais/anais_helios_daily_cron.log
+
+crontab -e
+```
+
+Exemple (exécution tous les jours à 06h00) :
+```
+0 6 * * * /home/thoude/anais_helios/daily_cron/run_anais_daily.sh
+```
 
 ### 4. Mettre à jour les packages Staging
 

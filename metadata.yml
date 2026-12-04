@@ -13,7 +13,7 @@ Helios:
     - path: "/SCN_BDD/SIREC"
       keyword: "sirec_"
       file: "sa_sirec.csv"
-      suffixe: ".csv"
+      suffix: ".csv"
     - path: "/SCN_BDD/SIVSS"
       keyword: "SIVSS_SCN"
       file: "sa_sivss.csv.gpg"

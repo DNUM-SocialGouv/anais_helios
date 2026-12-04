@@ -1,83 +1,103 @@
 #!/bin/bash
-# Pipeline ANAIS quotidienne (cron) :
-#   1. Staging : nettoyage du répertoire d'input, téléchargement SFTP et déchiffrement GPG
-#      ('files_to_download' du metadata.yml de Staging)
-#   2. Staging : exécution de la pipeline locale (DuckDB + dbt)
-#   3. Helios  : exécution de la pipeline locale, indépendante de Staging (téléchargement de
-#      ses propres inputs SFTP, déchiffrement, DuckDB + dbt) + dépôt des exports sur le SFTP
-# Chaque étape est relancée jusqu'à 3 fois en cas d'échec.
+# Pipeline Helios quotidienne (cron), indépendante de Staging :
+#   1. Récupération des inputs : nettoyage du répertoire d'input, téléchargement SFTP des
+#      'files_to_download' du metadata.yml (profil Helios) et déchiffrement des .gpg
+#   2. Exécution de la pipeline locale (DuckDB + dbt run/test), export des vues
+#      'files_to_upload' et dépôt sur le SFTP
+# Chaque étape est relancée jusqu'à MAX_ATTEMPTS fois en cas d'échec.
+#
+# Les identifiants (SFTP_*, GPG_PASSPHRASE_*, mots de passe des bases) sont lus par la
+# pipeline Python (python-dotenv) dans le .env du projet.
+#
+# Variables surchargeables : ANAIS_HOME, HELIOS_DIR, LOG_DIR, MAX_ATTEMPTS, RETRY_DELAY,
+# DRY_RUN_UPLOAD=1 (simule le dépôt SFTP)
 
 set -Eeuo pipefail
-trap 'echo "ERROR at line $LINENO - command: $BASH_COMMAND"' ERR
 
 export HOME="${ANAIS_HOME:-/home/thoude}"
-export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+# Trousseau GPG contenant les clés privées SIICEA / SIVSS (cron ne le définit pas)
+export GNUPGHOME="${GNUPGHOME:-$HOME/.gnupg}"
 
-STAGING_DIR="${STAGING_DIR:-$HOME/anais_staging}"
 HELIOS_DIR="${HELIOS_DIR:-$HOME/anais_helios}"
 LOG_DIR="${LOG_DIR:-$HOME/logs/anais}"
+MAX_ATTEMPTS="${MAX_ATTEMPTS:-3}"
+RETRY_DELAY="${RETRY_DELAY:-60}"
+PROFILE="Helios"
 
 mkdir -p "$LOG_DIR"
-exec >> "$LOG_DIR/anais_daily_cron.log" 2>&1
+exec >> "$LOG_DIR/anais_helios_daily_cron.log" 2>&1
+
+log() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') $*"
+}
+
+trap 'log "ERROR at line $LINENO - command: $BASH_COMMAND"' ERR
+trap 'rc=$?; log "END anais helios pipeline $([ "$rc" -eq 0 ] && echo SUCCESS || echo "FAILURE (code $rc)")"' EXIT
+
+# Empêche deux exécutions simultanées (cron qui déborde sur le suivant, lancement manuel...)
+exec 9> "$LOG_DIR/anais_helios_daily_cron.lock"
+if ! flock -n 9; then
+  log "Une exécution est déjà en cours, abandon."
+  exit 1
+fi
 
 run_with_retry() {
-  local max_attempts=3
   local attempt=1
 
   until "$@"; do
-    echo "Attempt $attempt failed: $*"
-    if [ "$attempt" -ge "$max_attempts" ]; then
-      echo "All attempts failed: $*"
+    log "Attempt $attempt/$MAX_ATTEMPTS failed: $*"
+    if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+      log "All attempts failed: $*"
       return 1
     fi
     attempt=$((attempt + 1))
-    echo "Retrying in 10 seconds..."
-    sleep 10
+    log "Retrying in $RETRY_DELAY seconds..."
+    sleep "$RETRY_DELAY"
   done
 }
 
-# Charge le .env d'un projet (SFTP_*, GPG_PASSPHRASE_*, mots de passe des bases)
-load_env() {
-  local env_file="$1/.env"
-  if [ ! -f "$env_file" ]; then
-    echo "Fichier .env introuvable : $env_file"
-    return 1
-  fi
-  set -a
-  # shellcheck source=/dev/null
-  source "$env_file"
-  set +a
-}
-
-echo "============================================================"
-echo "$(date '+%Y-%m-%d %H:%M:%S') START anais daily pipeline"
-echo "============================================================"
+log "============================================================"
+log "START anais helios daily pipeline"
+log "============================================================"
 
 # Charge le profil si nécessaire pour uv / variables d'environnement
+# ('set -u' désactivé : les .profile/.bashrc référencent souvent des variables non définies)
 if [ -f "$HOME/.profile" ]; then
+  set +u
+  # shellcheck source=/dev/null
   . "$HOME/.profile"
+  set -u
 fi
 
-# Etapes Staging (sous-shell : les variables du .env Staging ne sont pas transmises à Helios)
-(
-  load_env "$STAGING_DIR"
-  cd "$STAGING_DIR"
+# Pré-requis
+for cmd in uv gpg flock; do
+  if ! command -v "$cmd" > /dev/null; then
+    log "Commande introuvable dans le PATH : $cmd"
+    exit 1
+  fi
+done
+if [ ! -f "$HELIOS_DIR/.env" ]; then
+  log "Fichier .env introuvable : $HELIOS_DIR/.env"
+  exit 1
+fi
+if ! gpg --batch --list-secret-keys 2> /dev/null | grep -q '^sec'; then
+  log "Aucune clé privée GPG dans $GNUPGHOME : importer les clés SIICEA/SIVSS (gpg --import)."
+  exit 1
+fi
 
-  # Etape 1 : nettoyage + téléchargement SFTP + déchiffrement GPG des inputs Staging
-  run_with_retry uv run -m pipeline.utils.input_files --profile Staging --clean
+# La pipeline lit metadata.yml, profiles.yml et .env depuis le répertoire courant
+cd "$HELIOS_DIR"
 
-  # Etape 2 : exécution de Staging
-  run_with_retry uv run -m pipeline.run_local_with_sftp --env local --profile Staging
-)
+# Etape 1 : nettoyage + téléchargement SFTP + déchiffrement GPG des inputs Helios
+log "Etape 1/2 : récupération des fichiers d'input ($PROFILE)"
+run_with_retry uv run -m pipeline.utils.input_files --profile "$PROFILE" --clean
 
-# Etape 3 : exécution de Helios (téléchargement de ses propres inputs SFTP) + dépôt SFTP
-(
-  load_env "$HELIOS_DIR"
-  cd "$HELIOS_DIR"
-  run_with_retry uv run -m pipeline.run_local_with_sftp --env local --profile Helios --use-sftp
-)
-
-echo "============================================================"
-echo "$(date '+%Y-%m-%d %H:%M:%S') END anais pipeline SUCCESS"
-echo "============================================================"
-
+# Etape 2 : DuckDB + dbt + export csv + dépôt SFTP (inputs déjà récupérés à l'étape 1)
+upload_args=(--use-sftp)
+if [ "${DRY_RUN_UPLOAD:-0}" = "1" ]; then
+  upload_args+=(--dry-run-upload)
+fi
+log "Etape 2/2 : exécution de la pipeline $PROFILE et dépôt SFTP"
+run_with_retry uv run -m pipeline.run_local_with_sftp \
+  --env local --profile "$PROFILE" --skip-download "${upload_args[@]}"
